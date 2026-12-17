@@ -55,10 +55,70 @@ def probe_duration(path):
         pass
     return 0
 
-def run_job(job_id, source_path, length, count, aspect):
+def format_eta(seconds):
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds} Sek."
+    return f"{seconds // 60} Min. {seconds % 60} Sek."
+
+def set_status(job_id, text):
+    with LOCK:
+        if job_id in JOBS:
+            JOBS[job_id]["status"] = text
+
+def download_url(url, dest, job_id=None):
+    if not valid_video_url(url):
+        raise ValueError("Bitte einen unterstützten Video-Link von YouTube, Twitch, Kick oder Vimeo eingeben.")
     try:
-        with LOCK:
-            JOBS[job_id]["status"] = "Video wird analysiert…"
+        import yt_dlp
+    except Exception:
+        raise RuntimeError("yt-dlp fehlt. Bitte STARTEN.bat erneut ausführen, damit die Pakete installiert werden.")
+
+    def progress_hook(d):
+        if job_id is None:
+            return
+        if d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            done = d.get("downloaded_bytes") or 0
+            if total:
+                text = f"Download läuft: {int(done * 100 / total)}%"
+            else:
+                text = f"Download läuft: {done / 1024 / 1024:.0f} MB geladen"
+            eta = d.get("eta")
+            if eta is not None:
+                text += f" – noch ca. {format_eta(eta)}"
+            speed = d.get("speed")
+            if speed:
+                text += f" ({speed / 1024 / 1024:.1f} MB/s)"
+            set_status(job_id, text)
+        elif d.get("status") == "finished":
+            set_status(job_id, "Download fertig, Video wird zusammengesetzt…")
+
+    opts = {
+        "outtmpl": str(dest),
+        "format": "bv*+ba/b",
+        "merge_output_format": "mp4",
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "retries": 3,
+        "fragment_retries": 3,
+        "socket_timeout": 30,
+        "progress_hooks": [progress_hook],
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        ydl.download([url])
+    found = list(dest.parent.glob(dest.stem + "*"))
+    if not found:
+        raise RuntimeError("Der Link wurde nicht heruntergeladen. Der Anbieter blockiert möglicherweise den Zugriff oder benötigt eine Anmeldung.")
+    return found[0]
+
+def run_job(job_id, source_path, length, count, aspect, url=None):
+    try:
+        if url:
+            set_status(job_id, "Download wird gestartet…")
+            source_path = download_url(url, UPLOADS / f"{job_id}_source.mp4", job_id)
+        set_status(job_id, "Video wird analysiert…")
         duration = probe_duration(source_path)
         if duration <= 0:
             raise RuntimeError("Videolänge konnte nicht gelesen werden. Bitte anderes Video versuchen.")
@@ -72,45 +132,25 @@ def run_job(job_id, source_path, length, count, aspect):
         ff = ffmpeg_path()
         outdir = CLIPS / job_id
         outdir.mkdir(parents=True, exist_ok=True)
+        started = time.time()
         for i, start in enumerate(starts, 1):
             outfile = outdir / f"Bojan_{i:02d}.mp4"
             vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" if aspect == "9:16" else ("scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080" if aspect == "1:1" else "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2")
             cmd = [ff, "-y", "-ss", str(start), "-i", str(source_path), "-t", str(length), "-vf", vf, "-c:v","libx264","-preset","medium","-crf","18","-c:a","aac","-b:a","160k","-movflags","+faststart",str(outfile)]
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            text = f"Clip {i} von {len(starts)} erstellt"
+            if i < len(starts):
+                per_clip = (time.time() - started) / i
+                text += f" – noch ca. {format_eta(per_clip * (len(starts) - i))}"
             with LOCK:
                 JOBS[job_id]["done"] = i
-                JOBS[job_id]["status"] = f"Clip {i} von {len(starts)} erstellt"
+                JOBS[job_id]["status"] = text
         with LOCK:
             JOBS[job_id]["status"] = "Fertig"
             JOBS[job_id]["files"] = [p.name for p in sorted(outdir.glob("*.mp4"))]
     except Exception as e:
         with LOCK:
             JOBS[job_id]["status"] = "Fehler: " + str(e)[:500]
-
-def download_url(url, dest):
-    if not valid_video_url(url):
-        raise ValueError("Bitte einen unterstützten Video-Link von YouTube, Twitch, Kick oder Vimeo eingeben.")
-    try:
-        import yt_dlp
-    except Exception:
-        raise RuntimeError("yt-dlp fehlt. Bitte STARTEN.bat erneut ausführen, damit die Pakete installiert werden.")
-    opts = {
-        "outtmpl": str(dest),
-        "format": "bv*+ba/b",
-        "merge_output_format": "mp4",
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "retries": 3,
-        "fragment_retries": 3,
-        "socket_timeout": 30,
-    }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([url])
-    found = list(dest.parent.glob(dest.stem + "*"))
-    if not found:
-        raise RuntimeError("Der Link wurde nicht heruntergeladen. Der Anbieter blockiert möglicherweise den Zugriff oder benötigt eine Anmeldung.")
-    return found[0]
 
 @app.route("/", methods=["GET"])
 def index():
@@ -132,13 +172,14 @@ def create():
             return redirect(url_for("index"))
         job_id = uuid.uuid4().hex[:10]
         if url:
-            flash("Link wird heruntergeladen. Bitte warten…")
-            source = UPLOADS / f"{job_id}_source.mp4"
-            try:
-                source = download_url(url, source)
-            except Exception as e:
-                flash(str(e))
+            if not valid_video_url(url):
+                flash("Bitte einen unterstützten Video-Link von YouTube, Twitch, Kick oder Vimeo eingeben.")
                 return redirect(url_for("index"))
+            # Der Download läuft im Hintergrund, damit man den Fortschritt sieht
+            with LOCK:
+                JOBS[job_id] = {"status":"Download wird gestartet…","done":0,"files":[]}
+            threading.Thread(target=run_job,args=(job_id,None,length,count,aspect,url),daemon=True).start()
+            return redirect(url_for("job", job_id=job_id))
         else:
             ext = Path(secure_filename(upload.filename)).suffix.lower()
             if ext not in (".mp4",".mov",".mkv",".webm",".m4v"):
