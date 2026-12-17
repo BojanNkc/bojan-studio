@@ -1,0 +1,1 @@
+Flask>=3.0,<4\nWerkzeug>=3.0\nyt-dlp>=2025.1.15\nimageio-ffmpeg>=0.5.1\ngunicorn>=22.0\n

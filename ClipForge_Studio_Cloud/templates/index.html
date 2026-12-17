@@ -1,0 +1,15 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bojan Studio</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<header><div class="brand">✂ Bojan <span>STUDIO</span></div><div class="sub">Aus langen Videos werden kurze Clips.</div></header>
+<main><section class="panel"><h1>Video hinzufügen</h1><p class="muted">Füge einen YouTube-, Twitch-, Kick- oder Vimeo-Link ein – oder lade eine Datei hoch.</p>
+<form action="/create" method="post" enctype="multipart/form-data">
+<label for="video_url">Video-Link (z. B. YouTube)</label><input id="video_url" name="video_url" type="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="url">
+<div class="or"><span>ODER</span></div>
+<label for="video_file">Videodatei hochladen</label><input id="video_file" name="video_file" type="file" accept="video/*">
+<div class="grid">
+<div><label for="length">Clip-Länge</label><select id="length" name="length"><option>30</option><option>45</option><option selected>60</option><option>75</option><option>90</option></select></div>
+<div><label for="count">Anzahl Clips</label><select id="count" name="count"><option>1</option><option>3</option><option selected>5</option><option>10</option></select></div>
+<div><label for="aspect">Format</label><select id="aspect" name="aspect"><option value="9:16">9:16 TikTok / Reels</option><option value="1:1">1:1 Quadrat</option><option value="16:9">16:9 YouTube</option></select></div>
+</div><button type="submit">Clips erstellen <span>→</span></button></form>
+{% with messages = get_flashed_messages() %}{% if messages %}<div class="messages">{% for m in messages %}<p>{{m}}</p>{% endfor %}</div>{% endif %}{% endwith %}
+</section><section class="info"><h2>So funktioniert's</h2><p>1. Link einfügen oder Video auswählen.</p><p>2. Länge, Anzahl und Format festlegen.</p><p>3. Clips erstellen und einzeln herunterladen.</p><p class="small">Hinweis: Der Link-Import hängt davon ab, ob der Anbieter den Download erlaubt. Private oder geschützte Inhalte funktionieren nicht. Nur Inhalte verwenden, für die du die nötigen Rechte hast.</p></section></main>
+<footer>Bojan Studio · Im Browser auf Handy und PC.</footer></body></html>

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: clipforge-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: CLIPFORGE_SECRET
+        generateValue: true
+      - key: MAX_UPLOAD_MB
+        value: "500"

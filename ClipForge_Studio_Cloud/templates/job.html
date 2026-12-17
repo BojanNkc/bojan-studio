@@ -1,0 +1,5 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bojan – Verarbeitung</title><link rel="stylesheet" href="/static/style.css"></head><body><header><div class="brand">✂ Bojan <span>STUDIO</span></div></header><main><section class="panel"><h1>Deine Clips</h1><p id="status" class="muted">Wird gestartet…</p><div class="bar"><div id="fill"></div></div><div id="results"></div><a class="back" href="/">← Neues Video</a></section></main>
+<script>
+const id={{job_id|tojson}};
+async function poll(){try{const r=await fetch('/status/'+id);const j=await r.json();document.getElementById('status').textContent=j.status;const n=j.done||0;document.getElementById('fill').style.width=(j.status==='Fertig'?100:Math.min(95,n*12))+'%';if(j.files&&j.files.length){document.getElementById('results').innerHTML='<h2>Fertige Clips</h2>'+j.files.map(f=>'<a class="download" href="/clips/'+id+'/'+encodeURIComponent(f)+'">⬇ '+f+'</a>').join('');}if(j.status!=='Fertig'&&!j.status.startsWith('Fehler:'))setTimeout(poll,1800);}catch(e){setTimeout(poll,3000)}}poll();
+</script></body></html>
